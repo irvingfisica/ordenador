@@ -30,8 +30,9 @@ Todas las versiones serán detectadas como inseguras por el sistema operativo pu
 3. Cada recurso indica con un ícono:
    - **Diccionario**: configurado, incompleto, sin diccionario o fuera del datastore. Se consulta `datastore_info` y se revisa si las columnas tienen `info.label` / `info.notes`, que son los campos que envía la herramienta de diccionarios con `datastore_create`.
    - **Visualización**: el recurso se considera visualizado si su campo `dashboard` tiene cualquier valor distinto de `none` (puede haber varios tipos de visualizador). Si el campo no existe se toma como sin visualización.
-4. Los recursos se reordenan arrastrándolos (o con las flechas).
-5. Con la APIkey, el nuevo orden se envía con `package_resource_reorder`, que solo cambia el orden. Antes de enviarlo, la app vuelve a leer el conjunto y aborta si sus recursos cambiaron.
+4. Los recursos con diccionario (completo o parcial) tienen un botón para **descargarlo** como CSV, listo para arrastrarlo en la herramienta de diccionarios. Las primeras 4 columnas son: nombre de columna, tipo de datos, etiqueta y descripción. La descarga hace una sola consulta a `datastore_info` y también actualiza la caché.
+5. Los recursos se reordenan arrastrándolos (o con las flechas).
+6. Con la APIkey, el nuevo orden se envía con `package_resource_reorder`, que solo cambia el orden. Antes de enviarlo, la app vuelve a leer el conjunto y aborta si sus recursos cambiaron.
 
 ### Cuidado con la API
 - Revisar el diccionario cuesta una consulta `datastore_info` por recurso. Se hacen de una en una, con una pausa de 250 ms entre ellas, y solo para el conjunto elegido.

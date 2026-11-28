@@ -5,6 +5,7 @@ import "@tarekraafat/autocomplete.js/dist/css/autoComplete.02.css";
 import autoComplete from "@tarekraafat/autocomplete.js";
 import Sortable from 'sortablejs';
 import * as d3 from 'd3';
+import { save } from '@tauri-apps/plugin-dialog';
 const { invoke } = window.__TAURI__.core;
 
 // Estado de la app
@@ -185,6 +186,11 @@ function pintarRecursos() {
       if (r && r.datastore_active) revisarDiccionarios([r]);
     });
 
+  items.append("button").attr("class", "btn btn-sm btn-outline-secondary descarga invisible")
+    .attr("title", "Descargar diccionario (CSV para la herramienta de diccionarios)")
+    .html('<i class="bi bi-download"></i>')
+    .on("click", function (e, d) { descargarDiccionario(d, this); });
+
   items.append("i")
     .attr("class", d => d.visualizado ? "icono bi bi-bar-chart-fill text-success" : "icono bi bi-bar-chart text-secondary opacity-50")
     .attr("title", d => d.visualizado
@@ -204,7 +210,7 @@ function pintarRecursos() {
   estado.sortable = Sortable.create(document.getElementById("listaRecursos"), {
     animation: 150,
     handle: ".recurso",
-    filter: ".flechas, .dicc",
+    filter: ".flechas, .dicc, .descarga",
     preventOnFilter: false,
     forceFallback: true,
     ghostClass: "fantasma",
@@ -429,6 +435,47 @@ function pintarDiccionario(id, temporal) {
   if (info.detalle) titulo += `\n${info.detalle}`;
   if (info.estado !== "sin_datastore") titulo += "\n(Clic para revisar)";
   el.title = titulo;
+
+  // El botón de descarga solo aparece si hay diccionario (completo o parcial).
+  const boton = el.closest("li").querySelector(".descarga");
+  if (boton) boton.classList.toggle("invisible", !["completo", "parcial"].includes(info.estado));
+}
+
+async function descargarDiccionario(recurso, boton) {
+  const nombre = "diccionario_" + (recurso.name || recurso.id)
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\w\-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80) + ".csv";
+
+  let ruta;
+  try {
+    ruta = await save({
+      title: "Guardar diccionario",
+      defaultPath: nombre,
+      filters: [{ name: "CSV", extensions: ["csv"] }],
+    });
+  } catch (error) {
+    showToast(`No se pudo abrir el diálogo para guardar. Motivo: ${error}`, "danger");
+    return;
+  }
+  if (!ruta) return;
+
+  boton.disabled = true;
+  try {
+    show_status("Descargando diccionario...");
+    const columnas = await invoke("descargar_diccionario", { resourceId: recurso.id, apikey: apikey(), ruta });
+    showToast(`Diccionario guardado (${columnas} columnas).`, "success");
+    // La descarga también actualiza la caché: refleja el estado más reciente.
+    const enCache = await invoke("diccionarios_en_cache", { ids: [recurso.id] });
+    if (enCache[recurso.id]) {
+      estado.diccionarios.set(recurso.id, enCache[recurso.id]);
+      pintarDiccionario(recurso.id);
+    }
+  } catch (error) {
+    showToast(`No se pudo descargar el diccionario. Motivo: ${error}`, "danger");
+  } finally {
+    boton.disabled = false;
+    hide_status();
+  }
 }
 
 function fecha(segundos) {

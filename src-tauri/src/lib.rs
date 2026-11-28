@@ -185,12 +185,14 @@ pub struct ResultadoOrden {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             obtener_instituciones,
             obtener_conjuntos,
             obtener_recursos,
             estado_diccionario,
             diccionarios_en_cache,
+            descargar_diccionario,
             reordenar_recursos
         ])
         .run(tauri::generate_context!())
@@ -247,67 +249,131 @@ async fn obtener_recursos(conjunto: String, apikey: Option<String>) -> Result<De
     })
 }
 
-/// Revisa en datastore_info si las columnas del recurso tienen etiqueta/descripción
-/// (los campos `info.label` e `info.notes` que se envían con datastore_create).
-#[tauri::command]
-async fn estado_diccionario(resource_id: String, apikey: Option<String>) -> Result<EstadoDiccionario, String> {
+/// Consulta datastore_info de un recurso. Devuelve `None` si el recurso no está en el datastore.
+/// Respeta el límite de una consulta a la vez y la pausa entre consultas.
+async fn consultar_datastore_info(resource_id: &str, apikey: Option<&str>) -> Result<Option<Value>, String> {
     let _permiso = semaforo_dicc().acquire().await.map_err(|e| e.to_string())?;
 
     let cliente = cliente_ckan()?;
     let mut peticion = cliente
         .get(format!("{API}/datastore_info"))
-        .query(&[("id", resource_id.as_str())]);
+        .query(&[("id", resource_id)]);
 
-    if let Some(k) = apikey.as_deref().filter(|k| !k.trim().is_empty()) {
+    if let Some(k) = apikey.filter(|k| !k.trim().is_empty()) {
         peticion = peticion.header("Authorization", k.trim());
     }
 
-    let respuesta = peticion.send().await.map_err(|e| e.to_string())?;
-    let status = respuesta.status();
-
-    let resultado = if status.as_u16() == 404 {
-        Ok(EstadoDiccionario { estado: "sin_datastore".into(), campos: 0, con_info: 0, revisado: ahora() })
-    } else {
-        let info: Value = leer_ckan(respuesta).await?;
-        let campos: Vec<&Value> = info
-            .get("fields")
-            .and_then(|f| f.as_array())
-            .map(|a| a.iter().filter(|c| c.get("id").and_then(|i| i.as_str()) != Some("_id")).collect())
-            .unwrap_or_default();
-
-        let con_info = campos
-            .iter()
-            .filter(|c| {
-                let texto = |k: &str| {
-                    c.get("info")
-                        .and_then(|i| i.get(k))
-                        .and_then(|v| v.as_str())
-                        .map(|s| !s.trim().is_empty())
-                        .unwrap_or(false)
-                };
-                texto("label") || texto("notes")
-            })
-            .count();
-
-        let estado = if campos.is_empty() {
-            "sin_datastore"
-        } else if con_info == 0 {
-            "vacio"
-        } else if con_info < campos.len() {
-            "parcial"
-        } else {
-            "completo"
-        };
-
-        Ok(EstadoDiccionario { estado: estado.into(), campos: campos.len(), con_info, revisado: ahora() })
+    let resultado = match peticion.send().await {
+        Ok(respuesta) if respuesta.status().as_u16() == 404 => Ok(None),
+        Ok(respuesta) => leer_ckan::<Value>(respuesta).await.map(Some),
+        Err(e) => Err(e.to_string()),
     };
-
-    if let Ok(e) = &resultado {
-        guardar_en_cache_dicc(&resource_id, e.clone());
-    }
 
     tokio::time::sleep(Duration::from_millis(PAUSA_DICC_MS)).await;
     resultado
+}
+
+/// Columnas del datastore sin la columna interna `_id`.
+fn campos_datastore(info: &Value) -> Vec<&Value> {
+    info.get("fields")
+        .and_then(|f| f.as_array())
+        .map(|a| a.iter().filter(|c| c.get("id").and_then(|i| i.as_str()) != Some("_id")).collect())
+        .unwrap_or_default()
+}
+
+fn texto_campo<'a>(campo: &'a Value, ruta: &[&str]) -> &'a str {
+    let mut v = campo;
+    for k in ruta {
+        match v.get(*k) {
+            Some(x) => v = x,
+            None => return "",
+        }
+    }
+    v.as_str().unwrap_or("")
+}
+
+fn calcular_estado(info: Option<&Value>) -> EstadoDiccionario {
+    let campos = info.map(campos_datastore).unwrap_or_default();
+    let con_info = campos
+        .iter()
+        .filter(|c| {
+            !texto_campo(c, &["info", "label"]).trim().is_empty()
+                || !texto_campo(c, &["info", "notes"]).trim().is_empty()
+        })
+        .count();
+
+    let estado = if campos.is_empty() {
+        "sin_datastore"
+    } else if con_info == 0 {
+        "vacio"
+    } else if con_info < campos.len() {
+        "parcial"
+    } else {
+        "completo"
+    };
+
+    EstadoDiccionario { estado: estado.into(), campos: campos.len(), con_info, revisado: ahora() }
+}
+
+/// Revisa en datastore_info si las columnas del recurso tienen etiqueta/descripción
+/// (los campos `info.label` e `info.notes` que se envían con datastore_create).
+#[tauri::command]
+async fn estado_diccionario(resource_id: String, apikey: Option<String>) -> Result<EstadoDiccionario, String> {
+    let info = consultar_datastore_info(&resource_id, apikey.as_deref()).await?;
+    let estado = calcular_estado(info.as_ref());
+    guardar_en_cache_dicc(&resource_id, estado.clone());
+    Ok(estado)
+}
+
+fn celda_csv(texto: &str) -> String {
+    format!("\"{}\"", texto.replace('"', "\"\""))
+}
+
+/// Descarga el diccionario de un recurso y lo guarda en `ruta` como CSV con las columnas que
+/// espera la herramienta de diccionarios: nombre de columna, tipo, etiqueta y descripción.
+/// Usa una sola consulta (datastore_info) y aprovecha para actualizar la caché.
+#[tauri::command]
+async fn descargar_diccionario(resource_id: String, apikey: Option<String>, ruta: String) -> Result<usize, String> {
+    let info = consultar_datastore_info(&resource_id, apikey.as_deref())
+        .await?
+        .ok_or("El recurso no está en el datastore, no tiene diccionario.")?;
+
+    guardar_en_cache_dicc(&resource_id, calcular_estado(Some(&info)));
+
+    let campos = campos_datastore(&info);
+    if campos.is_empty() {
+        return Err("El recurso no tiene columnas en el datastore.".into());
+    }
+
+    let csv = armar_csv_diccionario(&campos);
+    std::fs::write(&ruta, csv).map_err(|e| format!("No se pudo escribir el archivo: {e}"))?;
+    Ok(campos.len())
+}
+
+/// CSV con las columnas que espera la herramienta de diccionarios:
+/// nombre de columna, tipo, etiqueta y descripción.
+fn armar_csv_diccionario(campos: &[&Value]) -> String {
+    // BOM para que Excel abra bien los acentos; la herramienta de diccionarios lo ignora al leer.
+    let mut csv = String::from("\u{feff}columna,tipo,etiqueta,descripcion\r\n");
+    for c in campos {
+        let tipo = match texto_campo(c, &["info", "type_override"]).trim() {
+            "" => texto_campo(c, &["type"]),
+            t => t,
+        };
+        let fila = [
+            texto_campo(c, &["id"]),
+            tipo,
+            texto_campo(c, &["info", "label"]),
+            texto_campo(c, &["info", "notes"]),
+        ]
+        .iter()
+        .map(|t| celda_csv(t))
+        .collect::<Vec<_>>()
+        .join(",");
+        csv.push_str(&fila);
+        csv.push_str("\r\n");
+    }
+    csv
 }
 
 /// Devuelve, sin hacer ninguna petición, los estados de diccionario guardados en disco.
@@ -491,4 +557,28 @@ fn guardar_cache(cache: &CacheInstituciones) -> Result<(), String> {
     let ruta = ruta_cache()?;
     let json = serde_json::to_string_pretty(cache).map_err(|e| e.to_string())?;
     std::fs::write(ruta, json).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn csv_diccionario_formato() {
+        let info = serde_json::json!({ "fields": [
+            { "id": "_id", "type": "int" },
+            { "id": "cve_estado", "type": "numeric", "info": { "label": "Clave entidad", "notes": "Clave de la entidad, con \"comillas\", comas y\nsalto de línea.", "type_override": "text" } },
+            { "id": "fecha", "type": "timestamp", "info": { "label": "Fecha", "notes": "Fecha del registro.", "type_override": "" } },
+            { "id": "sin_info", "type": "text" }
+        ]});
+        let csv = armar_csv_diccionario(&campos_datastore(&info));
+        if let Ok(ruta) = std::env::var("CSV_SALIDA") {
+            std::fs::write(ruta, &csv).unwrap();
+        }
+        assert!(csv.starts_with("\u{feff}columna,tipo,etiqueta,descripcion\r\n"));
+        assert!(csv.contains("\"cve_estado\",\"text\",\"Clave entidad\",\"Clave de la entidad, con \"\"comillas\"\", comas y\nsalto de línea.\"\r\n"));
+        assert!(csv.contains("\"fecha\",\"timestamp\",\"Fecha\",\"Fecha del registro.\"\r\n"));
+        assert!(csv.contains("\"sin_info\",\"text\",\"\",\"\"\r\n"));
+        assert!(!csv.contains("_id"));
+    }
 }
