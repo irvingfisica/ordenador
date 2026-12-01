@@ -6,6 +6,7 @@ import autoComplete from "@tarekraafat/autocomplete.js";
 import Sortable from 'sortablejs';
 import * as d3 from 'd3';
 import { save } from '@tauri-apps/plugin-dialog';
+import { montarPatrones } from './patrones.js';
 const { invoke } = window.__TAURI__.core;
 
 // Estado de la app
@@ -165,6 +166,7 @@ function pintarRecursos() {
     return;
   }
 
+  cont.append("div").attr("id", "patrones");
   cont.append("div").attr("id", "diccbar").attr("class", "d-flex align-items-center gap-2 flex-wrap mb-3 small");
 
   const lista = cont.append("ul").attr("class", "list-group").attr("id", "listaRecursos");
@@ -175,7 +177,7 @@ function pintarRecursos() {
   items.append("i").attr("class", "bi bi-grip-vertical asa").attr("title", "Arrastrar");
   items.append("span").attr("class", "posicion badge text-bg-light border");
   const cuerpo = items.append("div").attr("class", "flex-grow-1 nombre");
-  cuerpo.append("div").text(d => d.name || "(sin nombre)");
+  cuerpo.append("div").attr("class", "titulo").text(d => d.name || "(sin nombre)");
   cuerpo.append("div").attr("class", "small text-muted original");
   items.append("span").attr("class", "badge text-bg-secondary formato").text(d => d.format || "—");
 
@@ -216,6 +218,18 @@ function pintarRecursos() {
     ghostClass: "fantasma",
     onEnd: actualizarVista,
   });
+
+  if (det.recursos.length > 1) {
+    montarPatrones({
+      conjuntoId: det.id,
+      recursos: det.recursos,
+      sortable: estado.sortable,
+      lista: document.getElementById("listaRecursos"),
+      panel: document.getElementById("patrones"),
+      actualizarVista,
+      avisar: showToast,
+    });
+  }
 
   const acciones = cont.append("div").attr("class", "d-flex gap-2 mt-4 flex-wrap");
   acciones.append("button").attr("class", "btn btn-primary").attr("id", "guardar")

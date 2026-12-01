@@ -1,6 +1,6 @@
 [package]
 name = "ordenador"
-version = "1.0.1"
+version = "1.0.2"
 description = "Ordenador de recursos para la PNDA"
 authors = ["you"]
 edition = "2021"

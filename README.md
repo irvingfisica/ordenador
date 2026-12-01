@@ -31,7 +31,11 @@ Todas las versiones serán detectadas como inseguras por el sistema operativo pu
    - **Diccionario**: configurado, incompleto, sin diccionario o fuera del datastore. Se consulta `datastore_info` y se revisa si las columnas tienen `info.label` / `info.notes`, que son los campos que envía la herramienta de diccionarios con `datastore_create`.
    - **Visualización**: el recurso se considera visualizado si su campo `dashboard` tiene cualquier valor distinto de `none` (puede haber varios tipos de visualizador). Si el campo no existe se toma como sin visualización.
 4. Los recursos con diccionario (completo o parcial) tienen un botón para **descargarlo** como CSV, listo para arrastrarlo en la herramienta de diccionarios. Las primeras 4 columnas son: nombre de columna, tipo de datos, etiqueta y descripción. La descarga hace una sola consulta a `datastore_info` y también actualiza la caché.
-5. Los recursos se reordenan arrastrándolos (o con las flechas).
+5. Los recursos se reordenan arrastrándolos (o con las flechas), o automáticamente por **fragmentos del título**:
+   - Con **Seleccionar fragmentos** se marca con el mouse una parte del título de cualquier recurso (por ejemplo, el trimestre o el estado). La herramienta infiere el patrón —el texto fijo que rodea al fragmento— y resalta la parte equivalente en todos los títulos.
+   - Se pueden elegir de 1 a 4 fragmentos, cada uno con su color. Se ordena primero por el fragmento 1, luego por el 2, etc. Cada fragmento se puede quitar, subir de prioridad o cambiar a orden descendente.
+   - Los valores se comparan en orden natural (los números como números: 1er < 2do < 10mo); si todos son meses, se ordenan como meses. Los recursos donde no aparece el fragmento quedan al final, en su orden actual.
+   - Ordenar solo cambia la lista en pantalla; el orden se envía con **Guardar orden en la PNDA**.
 6. Con la APIkey, el nuevo orden se envía con `package_resource_reorder`, que solo cambia el orden. Antes de enviarlo, la app vuelve a leer el conjunto y aborta si sus recursos cambiaron.
 
 ### Cuidado con la API
