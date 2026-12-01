@@ -7,21 +7,21 @@ Todas las versiones serán detectadas como inseguras por el sistema operativo pu
 
 ### Windows:
 
-- [x64-nsis](https://github.com/irvingfisica/ordenador/releases/download/v1.0.1/ordenador_1.0.1_x64-setup.exe)
+- [x64-nsis](https://github.com/irvingfisica/ordenador/releases/download/v1.0.2/ordenador_1.0.2_x64-setup.exe)
 
-- [x64-msi](https://github.com/irvingfisica/ordenador/releases/download/v1.0.1/ordenador_1.0.1_x64_en-US.msi)
+- [x64-msi](https://github.com/irvingfisica/ordenador/releases/download/v1.0.2/ordenador_1.0.2_x64_en-US.msi)
 
 ### Mac:
 
-- [x64-dmg](https://github.com/irvingfisica/ordenador/releases/download/v1.0.1/ordenador_1.0.1_x64.dmg)
+- [x64-dmg](https://github.com/irvingfisica/ordenador/releases/download/v1.0.2/ordenador_1.0.2_x64.dmg)
 
 ### Linux:
 
-- [x86_64-rpm](https://github.com/irvingfisica/ordenador/releases/download/v1.0.1/ordenador-1.0.1-1.x86_64.rpm)
+- [x86_64-rpm](https://github.com/irvingfisica/ordenador/releases/download/v1.0.2/ordenador-1.0.2-1.x86_64.rpm)
 
-- [amd64-AppImage](https://github.com/irvingfisica/ordenador/releases/download/v1.0.1/ordenador_1.0.1_amd64.AppImage)
+- [amd64-AppImage](https://github.com/irvingfisica/ordenador/releases/download/v1.0.2/ordenador_1.0.2_amd64.AppImage)
 
-- [amd64-deb](https://github.com/irvingfisica/ordenador/releases/download/v1.0.1/ordenador_1.0.1_amd64.deb)
+- [amd64-deb](https://github.com/irvingfisica/ordenador/releases/download/v1.0.2/ordenador_1.0.2_amd64.deb)
 
 ## Qué hace
 
