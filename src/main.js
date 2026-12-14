@@ -15,7 +15,7 @@ const estado = {
   ordenOriginal: [],     // ids en el orden de la plataforma
   diccionarios: new Map(), // resource_id -> {estado, campos, con_info, revisado}
   tokenRevision: 0,      // para cancelar revisiones de diccionario de un conjunto anterior
-  revisando: false,
+  revisando: null,       // token de la revisión de diccionarios en curso (null si no hay)
   sortable: null,
 };
 
@@ -389,13 +389,15 @@ function pintarBarraDicc(progreso) {
 }
 
 async function revisarDiccionarios(recursos) {
-  if (estado.revisando) {
+  // Una revisión de un conjunto anterior ya quedó cancelada con el token y se detiene sola;
+  // solo bloquea si es del conjunto que se está mostrando.
+  if (estado.revisando === estado.tokenRevision) {
     showToast("Ya hay una revisión de diccionarios en curso.", "info");
     return;
   }
-  estado.revisando = true;
-  estado.detener = false;
   const token = estado.tokenRevision;
+  estado.revisando = token;
+  estado.detener = false;
   const lista = recursos.filter(r => r.datastore_active);
 
   try {
@@ -418,7 +420,7 @@ async function revisarDiccionarios(recursos) {
       }
     }
   } finally {
-    estado.revisando = false;
+    if (estado.revisando === token) estado.revisando = null;
     if (token === estado.tokenRevision) {
       // Los que se quedaron a medias regresan a su estado anterior (o a "sin revisar").
       for (const r of lista) {
